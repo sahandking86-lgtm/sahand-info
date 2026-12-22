@@ -308,9 +308,54 @@ final class NotesStore: ObservableObject {
     }
 
     private func load() {
-        guard let data = UserDefaults.standard.data(forKey: storageKey),
-              let decoded = try? JSONDecoder().decode([Note].self, from: data) else { return }
+        guard let data = UserDefaults.standard.data(forKey: storageKey) else { return }
+        guard let decoded = try? JSONDecoder().decode([Note].self, from: data) else {
+            // Saved notes exist but can't be read: keep a copy before anything overwrites them.
+            let name = "SahandInfo-unreadable-\(Int(Date().timeIntervalSince1970)).json"
+            _ = writeSafetyFile(data, name: name)
+            return
+        }
         notes = decoded
+    }
+
+    private func writeSafetyFile(_ data: Data, name: String) -> Bool {
+        guard let folder = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else { return false }
+        do {
+            try data.write(to: folder.appendingPathComponent(name), options: .atomic)
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    /// Merges a backup into the current notes. Nothing is deleted, and an older
+    /// copy in the backup never replaces a newer note. Saves only once.
+    /// Returns nil (and changes nothing) if the safety copy can't be written.
+    func merge(_ imported: [Note]) -> (added: Int, updated: Int, kept: Int)? {
+        guard let current = try? JSONEncoder().encode(notes),
+              writeSafetyFile(current, name: "SahandInfo-before-import.json") else { return nil }
+
+        var merged = notes
+        var positions: [UUID: Int] = [:]
+        for (index, note) in merged.enumerated() { positions[note.id] = index }
+
+        var added = 0, updated = 0, kept = 0
+        for note in imported {
+            if let index = positions[note.id] {
+                if note.dateModified > merged[index].dateModified {
+                    merged[index] = note
+                    updated += 1
+                } else {
+                    kept += 1
+                }
+            } else {
+                positions[note.id] = merged.count
+                merged.append(note)
+                added += 1
+            }
+        }
+        notes = merged
+        return (added, updated, kept)
     }
 }
 
@@ -1911,7 +1956,7 @@ struct SettingsView: View {
                             }
                             .buttonStyle(.plain)
 
-                            Text("Export saves all your notes to a file you can AirDrop, email, or save to iCloud Drive — keep it somewhere off the phone. After a reset or reinstall, use Import and pick that file to bring everything back. Importing never deletes existing notes; it only adds new ones and updates any that match.")
+                            Text("Export saves all your notes to one file. The file is not locked, so anyone who opens it can read everything, including passwords. Use Share, then Save to Files, and choose On My iPad or On My iPhone. Importing never deletes notes. If a note exists in both places, the newer one is kept.")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
 
@@ -1965,6 +2010,7 @@ struct SettingsView: View {
     }
 
     private func prepareExport() {
+        pendingExportURL = nil
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         guard let data = try? encoder.encode(notesStore.notes) else {
@@ -1977,8 +2023,14 @@ struct SettingsView: View {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(filename)
         do {
             try data.write(to: url, options: .atomic)
+            // Read the file back to make sure it is complete.
+            let saved = try JSONDecoder().decode([Note].self, from: Data(contentsOf: url))
+            guard saved.map({ [$0.id.uuidString, $0.title, $0.body] }) == notesStore.notes.map({ [$0.id.uuidString, $0.title, $0.body] }) else {
+                importStatusMessage = "The backup didn't match your notes. Please try again."
+                return
+            }
             pendingExportURL = url
-            importStatusMessage = nil
+            importStatusMessage = "Backup ready: \(saved.count) notes. Now tap Share Backup File."
         } catch {
             importStatusMessage = "Couldn't prepare the export file."
         }
@@ -1996,21 +2048,11 @@ struct SettingsView: View {
                     importStatusMessage = "That file didn't contain any notes."
                     return
                 }
-                var addedCount = 0
-                var updatedCount = 0
-                for imported in decoded {
-                    if notesStore.notes.contains(where: { $0.id == imported.id }) {
-                        notesStore.update(imported)
-                        updatedCount += 1
-                    } else {
-                        notesStore.add(imported)
-                        addedCount += 1
-                    }
+                guard let result = notesStore.merge(decoded) else {
+                    importStatusMessage = "Nothing was imported, because a safety copy of your current notes couldn't be saved."
+                    return
                 }
-                var summary = "Imported \(addedCount) new note\(addedCount == 1 ? "" : "s")."
-                if updatedCount > 0 {
-                    summary += " Updated \(updatedCount) existing note\(updatedCount == 1 ? "" : "s")."
-                }
+                let summary = "Backup has \(decoded.count) notes. Added \(result.added), updated \(result.updated), left \(result.kept) unchanged."
                 importStatusMessage = summary
             } catch {
                 importStatusMessage = "That file couldn't be read as a notes backup."
