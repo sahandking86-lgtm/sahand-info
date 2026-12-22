@@ -3,8 +3,7 @@ options:
   bundleIdPrefix: com.sahandinfo
 packages:
   SwiftLlama:
-    url: https://github.com/pgorzelany/swift-llama-cpp
-    from: "1.0.0"
+    path: LlamaKit
 targets:
   SahandInfo:
     type: application
@@ -13,7 +12,6 @@ targets:
     infoPlistPath: Sources/Info.plist
     sources:
       - path: Sources
-      - path: Resources
     dependencies:
       - package: SwiftLlama
     settings:
