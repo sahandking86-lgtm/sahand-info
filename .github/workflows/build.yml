@@ -9,11 +9,18 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Download local AI model
+      - name: Get llama library (pinned) and allow our own prompt
         run: |
-          mkdir -p Resources
-          curl -L -f "https://huggingface.co/Qwen/Qwen2.5-3B-Instruct-GGUF/resolve/main/qwen2.5-3b-instruct-q4_k_m.gguf" -o Resources/model.gguf
-          ls -lh Resources/model.gguf
+          git clone -q https://github.com/pgorzelany/swift-llama-cpp LlamaKit
+          git -C LlamaKit checkout -q c0de205096bc735093a1b73107ca4fe52bf99877
+          python3 - <<'EOF'
+          p = "LlamaKit/Sources/SwiftLlama/Llama.swift"
+          s = open(p).read()
+          old = "let formattedPrompt = model.applyChatTemplate(to: messages, addAssistant: addAssistant, thinkingEnabled: thinkingEnabled)"
+          new = 'let formattedPrompt = messages.count == 1 && messages[0].content.hasPrefix("<|im_start|>") ? messages[0].content : model.applyChatTemplate(to: messages, addAssistant: addAssistant, thinkingEnabled: thinkingEnabled)'
+          assert s.count(old) == 1
+          open(p, "w").write(s.replace(old, new))
+          EOF
 
       - name: Install XcodeGen
         run: brew install xcodegen
