@@ -234,6 +234,7 @@ struct Note: Identifiable, Codable, Equatable {
     var isReminderCompleted: Bool = false
     var dateCreated: Date = Date()
     var dateModified: Date = Date()
+    var isPrivate: Bool = false
 
     init(title: String, body: String) {
         self.title = title
@@ -256,6 +257,7 @@ struct Note: Identifiable, Codable, Equatable {
         isReminderCompleted = try container.decodeIfPresent(Bool.self, forKey: .isReminderCompleted) ?? false
         dateCreated = try container.decodeIfPresent(Date.self, forKey: .dateCreated) ?? Date()
         dateModified = try container.decodeIfPresent(Date.self, forKey: .dateModified) ?? Date()
+        isPrivate = try container.decodeIfPresent(Bool.self, forKey: .isPrivate) ?? false
     }
 }
 
@@ -295,6 +297,14 @@ final class NotesStore: ObservableObject {
     func update(_ note: Note) {
         guard let index = notes.firstIndex(where: { $0.id == note.id }) else { return }
         notes[index] = note
+    }
+
+    func setPrivate(_ ids: Set<UUID>, _ value: Bool) {
+        var changed = notes
+        for index in changed.indices where ids.contains(changed[index].id) {
+            changed[index].isPrivate = value
+        }
+        notes = changed
     }
 
     func delete(ids: [UUID]) {
@@ -343,9 +353,12 @@ final class NotesStore: ObservableObject {
         for note in imported {
             if let index = positions[note.id] {
                 if note.dateModified > merged[index].dateModified {
-                    merged[index] = note
+                    var newer = note
+                    newer.isPrivate = note.isPrivate || merged[index].isPrivate
+                    merged[index] = newer
                     updated += 1
                 } else {
+                    if note.isPrivate { merged[index].isPrivate = true }
                     kept += 1
                 }
             } else {
@@ -680,6 +693,67 @@ enum QuestionAnswerer {
     }
 }
 
+// MARK: - Private notes
+
+enum PrivateNotes {
+    private static let patterns = [
+        #"\b(password|passwd|pwd|passcode|pass|pin|login|log in|username|cvv|iban|otp|secret|recovery code)s?\b"#,
+        #"[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}"#,
+        "وشەی نهێنی|پاسوۆرد|پاسۆرد|ڕەمز|تێپەڕەوشە|كلمة السر|كلمة المرور|الرمز"
+    ]
+
+    static func looksSensitive(_ text: String) -> Bool {
+        patterns.contains { text.range(of: $0, options: [.regularExpression, .caseInsensitive]) != nil }
+    }
+}
+
+struct PrivateNotesView: View {
+    @EnvironmentObject var notesStore: NotesStore
+    @State private var searchText = ""
+
+    var body: some View {
+        let query = searchText.lowercased()
+        let visible = notesStore.notes.filter {
+            query.isEmpty || $0.title.lowercased().contains(query) || $0.body.lowercased().contains(query)
+        }
+        let likely = visible.filter { PrivateNotes.looksSensitive("\($0.title)\n\($0.body)\n\($0.categoryEnglish)") }
+        let likelyIDs = Set(likely.map { $0.id })
+        let others = visible.filter { !likelyIDs.contains($0.id) }
+
+        List {
+            Section {
+                if !likely.isEmpty {
+                    Button("Make all \(likely.count) below Private") {
+                        notesStore.setPrivate(likelyIDs, true)
+                    }
+                }
+                ForEach(likely) { row($0) }
+            } header: {
+                Text("Might contain passwords")
+            } footer: {
+                Text("This is a simple guess and can miss notes. Check the other notes too.")
+            }
+            Section("Other notes") {
+                ForEach(others) { row($0) }
+            }
+        }
+        .searchable(text: $searchText, prompt: "Search notes")
+        .navigationTitle("Private Notes")
+    }
+
+    private func row(_ note: Note) -> some View {
+        Toggle(isOn: Binding(
+            get: { note.isPrivate },
+            set: { notesStore.setPrivate([note.id], $0) }
+        )) {
+            VStack(alignment: .leading) {
+                Text(note.title.isEmpty ? "Untitled" : note.title).lineLimit(1)
+                Text(note.previewText).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            }
+        }
+    }
+}
+
 // MARK: - Notes list
 
 struct NotesListView: View {
@@ -829,6 +903,12 @@ struct NoteRowView: View {
 
                 Spacer(minLength: 0)
 
+                if note.isPrivate {
+                    Image(systemName: "lock.fill")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                }
+
                 if note.reminderDate != nil {
                     Image(systemName: note.isReminderCompleted ? "checkmark.circle.fill" : "bell.fill")
                         .font(.caption.weight(.semibold))
@@ -944,6 +1024,20 @@ struct NoteDetailView: View {
         }
     }
 
+    @ViewBuilder
+    private var privateSwitch: some View {
+        if let note {
+            Toggle(isOn: Binding(
+                get: { note.isPrivate },
+                set: { notesStore.setPrivate([note.id], $0) }
+            )) {
+                Label("Private (never sent to AI)", systemImage: note.isPrivate ? "lock.fill" : "lock.open")
+                    .font(.subheadline.weight(.semibold))
+            }
+            .tint(settings.theme.endColor)
+        }
+    }
+
     private var editingView: some View {
         VStack(alignment: .leading, spacing: 14) {
             TextField("Title", text: $draftTitle)
@@ -964,6 +1058,9 @@ struct NoteDetailView: View {
             .frame(height: 2)
             .clipShape(Capsule())
             .padding(.horizontal, 20)
+
+            privateSwitch
+                .padding(.horizontal, 20)
 
             ZStack(alignment: .topLeading) {
                 if draftBody.isEmpty {
@@ -1002,6 +1099,8 @@ struct NoteDetailView: View {
                             .foregroundStyle(settings.theme.endColor)
                     }
                 }
+
+                privateSwitch
 
                 Text(highlightedAttributedString(body: note.body, highlight: highlightText, color: highlightColor))
                     .font(.body)
@@ -1063,13 +1162,14 @@ struct NoteDetailView: View {
             try? await Task.sleep(nanoseconds: 2_500_000_000)
             guard !Task.isCancelled else { return }
             guard let current = notesStore.notes.first(where: { $0.id == targetID }), current.categoryEnglish.isEmpty else { return }
+            guard !current.isPrivate, !PrivateNotes.looksSensitive(titleSnapshot + "\n" + bodySnapshot) else { return }
 
             guard let result = await OnlineAI.suggestCategory(title: titleSnapshot, body: bodySnapshot, apiKey: settings.deepSeekAPIKey) else { return }
             guard !Task.isCancelled else { return }
 
             // Re-fetch the latest note rather than reusing `current` — avoids clobbering
             // a category the user or another action may have set in the meantime.
-            guard var latest = notesStore.notes.first(where: { $0.id == targetID }), latest.categoryEnglish.isEmpty else { return }
+            guard var latest = notesStore.notes.first(where: { $0.id == targetID }), latest.categoryEnglish.isEmpty, !latest.isPrivate else { return }
             latest.categoryEnglish = result.en
             latest.categoryKurdish = result.ku
             notesStore.update(latest)
@@ -1221,6 +1321,8 @@ struct AskView: View {
     @State private var path: [AskDestination] = []
     @State private var didAsk = false
     @State private var conversationHistory: [ConversationTurn] = []
+    @State private var historyPrivateIDs: Set<UUID> = []
+    @AppStorage("sahand_info_think_harder") private var thinkHarder = false
     @FocusState private var isInputFocused: Bool
 
     private let suggestions = [
@@ -1260,6 +1362,13 @@ struct AskView: View {
                 NoteDetailView(noteID: dest.noteID, highlightText: dest.highlight, highlightColor: dest.highlightColor ?? Color(red: 1.0, green: 0.8, blue: 0.2))
             }
             .toolbar {
+                ToolbarItem(placement: .navigationBarLeading) {
+                    Toggle(isOn: $thinkHarder) {
+                        Label("Think harder", systemImage: "brain")
+                            .labelStyle(.titleAndIcon)
+                    }
+                    .toggleStyle(.button)
+                }
                 if !messages.isEmpty {
                     ToolbarItem(placement: .navigationBarTrailing) {
                         Button(role: .destructive) {
@@ -1476,7 +1585,11 @@ struct AskView: View {
     private func performUndo(_ undo: PendingUndoAction) {
         switch undo {
         case .restoreNote(let note):
-            notesStore.update(note)
+            var restored = note
+            if notesStore.notes.first(where: { $0.id == note.id })?.isPrivate == true {
+                restored.isPrivate = true
+            }
+            notesStore.update(restored)
         case .removeNote(let id):
             notesStore.delete(ids: [id])
         }
@@ -1567,17 +1680,50 @@ struct AskView: View {
             }
 
         case .aiAnswer:
+            // Forget the chat memory if the Private switches changed, so nothing
+            // answered earlier about a now-private note is sent again.
+            let privateNotes = notesStore.notes.filter { $0.isPrivate }
+            let privateIDs = Set(privateNotes.map { $0.id })
+            if privateIDs != historyPrivateIDs {
+                conversationHistory.removeAll()
+                historyPrivateIDs = privateIDs
+            }
+            let aiNotes = notesStore.notes.filter { !$0.isPrivate }
+
+            // Private notes are searched by keyword on the device and only shown to you.
+            let privateMatches = Array(KeywordIndex.search(KeywordIndex.terms(from: trimmed), in: privateNotes).prefix(5))
+            if !privateMatches.isEmpty {
+                let chips = privateMatches.map {
+                    SourceNoteChip(id: $0.id, title: $0.title.isEmpty ? "Untitled" : $0.title, theme: settings.theme)
+                }
+                let info = ResolvedAnswerSegment(text: "These private notes match. Tap a name above to open it. The AI did not see them.", noteID: nil, excerpt: nil, theme: nil, isValue: false)
+                messages.append(ChatMessage(kind: .sourcedAnswer(chips: chips, segments: [info])))
+            }
+
             let thinkingID = UUID()
             withAnimation(.snappy) {
                 messages.append(ChatMessage(id: thinkingID, kind: .plainText("Thinking…")))
             }
             let searchSeed = (conversationHistory.suffix(2).map { $0.text } + [trimmed]).joined(separator: " ")
-            let topMatchedNotes = QuestionAnswerer.topMatchingNotes(for: searchSeed, in: notesStore.notes)
-            let allNotes = notesStore.notes
+            let topMatchedNotes = Array(KeywordIndex.search(KeywordIndex.terms(from: searchSeed), in: aiNotes).prefix(3))
             let historySnapshot = conversationHistory
+            let previous = historySnapshot.last(where: { $0.role == "user" })?.text ?? ""
             Task {
+                if !settings.useOnlineAI,
+                   let found = await SmartSearch.answer(question: trimmed, previous: previous, notes: aiNotes) {
+                    conversationHistory.append(ConversationTurn(role: "user", text: trimmed))
+                    conversationHistory.append(ConversationTurn(role: "model", text: found.text))
+                    conversationHistory = Array(conversationHistory.suffix(20))
+                    if let index = messages.firstIndex(where: { $0.id == thinkingID }) {
+                        withAnimation(.snappy) {
+                            messages[index] = ChatMessage(id: thinkingID, kind: foundKind(found))
+                        }
+                    }
+                    return
+                }
+
                 let rawText = settings.useOnlineAI
-                    ? await OnlineAI.answer(question: trimmed, relevantNotes: allNotes, apiKey: settings.deepSeekAPIKey, history: historySnapshot, notePattern: settings.notePattern)
+                    ? await OnlineAI.answer(question: trimmed, relevantNotes: aiNotes, apiKey: settings.deepSeekAPIKey, history: historySnapshot, notePattern: settings.notePattern)
                     : await LocalAI.shared.answer(question: trimmed, relevantNotes: topMatchedNotes)
 
                 let parsed = AIProtocol.parse(rawText)
@@ -1604,7 +1750,7 @@ struct AskView: View {
 
                 case "update_note":
                     if let targetText = parsed.target,
-                       let match = QuestionAnswerer.bestMatchingNote(for: targetText, in: notesStore.notes) {
+                       let match = QuestionAnswerer.bestMatchingNote(for: targetText, in: notesStore.notes.filter { !$0.isPrivate }) {
                         let original = match
                         var updated = match
                         updated.body = parsed.content ?? match.body
@@ -1620,7 +1766,7 @@ struct AskView: View {
 
                 case "delete_note":
                     if let targetText = parsed.target,
-                       let match = QuestionAnswerer.bestMatchingNote(for: targetText, in: notesStore.notes) {
+                       let match = QuestionAnswerer.bestMatchingNote(for: targetText, in: notesStore.notes.filter { !$0.isPrivate }) {
                         pendingDelete = match
                     } else {
                         replyText = "I couldn't figure out which note to delete. Try naming it more specifically."
@@ -1628,7 +1774,7 @@ struct AskView: View {
 
                 case "set_reminder":
                     if let targetText = parsed.target,
-                       let match = QuestionAnswerer.bestMatchingNote(for: targetText, in: notesStore.notes) {
+                       let match = QuestionAnswerer.bestMatchingNote(for: targetText, in: notesStore.notes.filter { !$0.isPrivate }) {
                         let original = match
                         var updated = match
                         if let dateString = parsed.reminderDate {
@@ -1650,7 +1796,7 @@ struct AskView: View {
 
                 case "set_category":
                     if let targetText = parsed.target,
-                       let match = QuestionAnswerer.bestMatchingNote(for: targetText, in: notesStore.notes) {
+                       let match = QuestionAnswerer.bestMatchingNote(for: targetText, in: notesStore.notes.filter { !$0.isPrivate }) {
                         let original = match
                         var updated = match
                         if let categoryEnglish = parsed.categoryEnglish { updated.categoryEnglish = categoryEnglish }
@@ -1687,6 +1833,20 @@ struct AskView: View {
         }
     }
 
+    /// Shows an offline answer with buttons for the notes it came from.
+    private func foundKind(_ found: FoundAnswer) -> ChatMessage.Kind {
+        let chips: [SourceNoteChip] = found.noteIDs.compactMap { id in
+            guard let note = notesStore.notes.first(where: { $0.id == id }) else { return nil }
+            return SourceNoteChip(id: id, title: note.title.isEmpty ? "Untitled" : note.title, theme: settings.theme)
+        }
+        var segments = [ResolvedAnswerSegment(text: found.text, noteID: nil, excerpt: nil, theme: nil)]
+        if !found.value.isEmpty {
+            segments.append(ResolvedAnswerSegment(text: "\n", noteID: nil, excerpt: nil, theme: nil))
+            segments.append(ResolvedAnswerSegment(text: found.value, noteID: found.noteIDs.first, excerpt: found.value, theme: settings.theme, isValue: true))
+        }
+        return .sourcedAnswer(chips: chips, segments: segments)
+    }
+
     /// Tries to build a colored, source-attributed answer from the AI's segments.
     /// Falls back to nil (plain text) if the segments don't reconstruct the reply exactly,
     /// or don't resolve to any real notes — so a slip-up from the AI never breaks the answer.
@@ -1715,7 +1875,7 @@ struct AskView: View {
         var chips: [SourceNoteChip] = []
 
         for (index, title) in seenTitles.enumerated() {
-            guard let note = QuestionAnswerer.bestMatchingNote(for: title, in: notesStore.notes) else { continue }
+            guard let note = QuestionAnswerer.bestMatchingNote(for: title, in: notesStore.notes.filter { !$0.isPrivate }) else { continue }
             let theme = pool[index % pool.count]
             titleToTheme[title] = theme
             titleToNoteID[title] = note.id
@@ -1867,6 +2027,8 @@ struct SettingsView: View {
                         .cardBackground()
                     }
 
+                    ModelSettingsView()
+
                     // Note writing pattern
                     VStack(alignment: .leading, spacing: 12) {
                         sectionHeader("Note Writing Pattern", systemImage: "text.format")
@@ -1927,6 +2089,19 @@ struct SettingsView: View {
                                 .buttonStyle(.plain)
                             }
                         }
+                    }
+
+                    // Private notes
+                    VStack(alignment: .leading, spacing: 12) {
+                        sectionHeader("Privacy", systemImage: "lock")
+                        NavigationLink {
+                            PrivateNotesView()
+                        } label: {
+                            actionRowLabel("Mark Private Notes", systemImage: "lock.fill")
+                        }
+                        .buttonStyle(.plain)
+                        .padding(16)
+                        .cardBackground()
                     }
 
                     // Backup

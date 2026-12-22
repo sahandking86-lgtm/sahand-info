@@ -42,7 +42,8 @@ enum AIProtocol {
     }
 
     static func systemPrompt(notes: [Note], notePattern: String? = nil, includeCategoryTagging: Bool = false, includeReminderTagging: Bool = false, notesAreComplete: Bool = false) -> String {
-        let context = notes.map { note -> String in
+        // Private notes are removed here, so no AI engine can ever receive them.
+        let context = notes.filter { !$0.isPrivate }.map { note -> String in
             let title = note.title.isEmpty ? "Untitled" : note.title
             return "Title: \(title)\nBody: \(note.body)"
         }.joined(separator: "\n\n")
