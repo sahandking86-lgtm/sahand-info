@@ -41,8 +41,8 @@ final class LocalAI {
     }
 
     /// One reply. Uses thinking if "Think harder" is on, and falls back if it runs out of room.
-    func complete(system: String, user: String) async -> String? {
-        if UserDefaults.standard.bool(forKey: "sahand_info_think_harder"),
+    func complete(system: String, user: String, allowThink: Bool = true) async -> String? {
+        if allowThink, UserDefaults.standard.bool(forKey: "sahand_info_think_harder"),
            let thought = try? await run(system, user, think: true), !thought.isEmpty {
             return thought
         }

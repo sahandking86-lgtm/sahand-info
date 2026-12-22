@@ -1709,14 +1709,28 @@ struct AskView: View {
             let historySnapshot = conversationHistory
             let previous = historySnapshot.last(where: { $0.role == "user" })?.text ?? ""
             Task {
-                if !settings.useOnlineAI,
-                   let found = await SmartSearch.answer(question: trimmed, previous: previous, notes: aiNotes) {
+                if !settings.useOnlineAI {
+                    let outcome = await Assistant.handle(trimmed, history: historySnapshot, store: notesStore, settings: settings)
+                    let kind: ChatMessage.Kind
+                    var remember = "Done."
+                    switch outcome {
+                    case .answer(let found):
+                        kind = foundKind(found)
+                        remember = found.text
+                    case .done(let text, let undo):
+                        kind = .actionResult(text: text, undo: undo)
+                    case .confirmDelete(let note):
+                        kind = .confirmDelete(note: note)
+                    case .open(let note, let text):
+                        kind = .plainText(text)
+                        path.append(AskDestination(noteID: note.id, highlight: nil))
+                    }
                     conversationHistory.append(ConversationTurn(role: "user", text: trimmed))
-                    conversationHistory.append(ConversationTurn(role: "model", text: found.text))
+                    conversationHistory.append(ConversationTurn(role: "model", text: remember))
                     conversationHistory = Array(conversationHistory.suffix(20))
                     if let index = messages.firstIndex(where: { $0.id == thinkingID }) {
                         withAnimation(.snappy) {
-                            messages[index] = ChatMessage(id: thinkingID, kind: foundKind(found))
+                            messages[index] = ChatMessage(id: thinkingID, kind: kind)
                         }
                     }
                     return
