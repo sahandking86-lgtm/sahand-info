@@ -59,6 +59,13 @@ enum Assistant {
             action = "search"
         }
 
+        // Which folder to scan: one named in the message, else the one picked in Ask.
+        var scope = FolderStore.shared.mentioned(in: message, notes: store.notes)
+        if !scope.isEmpty && action == "chat" { action = "search" }
+        if scope.isEmpty {
+            let picked = UserDefaults.standard.string(forKey: "sahand_info_ask_folder") ?? ""
+            if FolderStore.shared.all(store.notes).contains(where: { $0.name == picked }) { scope = [picked] }
+        }
         let target = field("target")
         let text = field("text")
         let open = store.notes.filter { !$0.isPrivate } // notes the AI may read or change
@@ -77,16 +84,32 @@ enum Assistant {
 
         switch action {
         case "search":
-            if let found = await SmartSearch.answer(question: message, previous: previous, notes: open) {
+            let readable = scope.isEmpty ? open : open.filter { scope.contains($0.folderName) }
+            if !scope.isEmpty {
+                if readable.isEmpty { return say("That folder has no notes the AI can read.") }
+                if ["what's in", "what’s in", "what is in", "list "].contains(where: { low.contains($0) }) {
+                    return .answer(FoundAnswer(text: readable.map { "• " + name($0) }.joined(separator: "\n"), noteIDs: readable.map { $0.id }))
+                }
+            }
+            if let found = await SmartSearch.answer(question: message, previous: previous, notes: readable, ignore: scope, useAllIfNone: !scope.isEmpty) {
                 return .answer(found)
             }
         case "create":
             let title = field("title")
-            let note = Note(title: title.isEmpty ? "Untitled" : title, body: text)
+            var note = Note(title: title.isEmpty ? "Untitled" : title, body: text)
+            note.folderName = scope.first ?? ""
             store.add(note)
             return .done("Created the note “\(name(note))”.", .removeNote(note.id))
         case "add":
-            guard let note = find(open), !text.isEmpty else { return missing }
+            if text.isEmpty { return missing }
+            let inFolder = scope.isEmpty ? open : open.filter { scope.contains($0.folderName) }
+            guard let note = find(inFolder) else {
+                guard let folder = scope.first else { return missing }
+                var new = Note(title: text, body: "")
+                new.folderName = folder
+                store.add(new)
+                return .done("Added a note in \(folder).", .removeNote(new.id))
+            }
             return change(note, "Added to “\(name(note))”.") { $0.body += ($0.body.isEmpty ? "" : "\n") + text }
         case "edit":
             guard let note = find(open) else { return missing }

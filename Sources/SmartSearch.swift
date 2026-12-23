@@ -182,7 +182,7 @@ enum SmartSearch {
     }
 
     /// Returns nil when the message is a command (create, delete...), not a question.
-    static func answer(question: String, previous: String, notes: [Note]) async -> FoundAnswer? {
+    static func answer(question: String, previous: String, notes: [Note], ignore: [String] = [], useAllIfNone: Bool = false) async -> FoundAnswer? {
         let low = question.lowercased()
         let commands = ["create", "add", "delete", "remove", "update", "change", "edit", "rename", "remind", "set", "mark", "make", "write", "save", "categorize", "tag"]
         let first = QuestionAnswerer.tokenize(low).first { !["please", "can", "could", "you"].contains($0) } ?? ""
@@ -212,9 +212,14 @@ enum SmartSearch {
         let subject = plan?["subject"] as? String ?? ""
         var terms = KeywordIndex.terms(from: question) + KeywordIndex.terms(from: subject)
         terms += (plan?["words"] as? [String] ?? [])
+        let ignored = Set(ignore.flatMap { QuestionAnswerer.tokenize($0.lowercased()) } + ["folder"])
+        terms.removeAll { ignored.contains($0.lowercased()) }
         var matches = KeywordIndex.search(terms, in: notes)
         if matches.isEmpty && !previous.isEmpty {
             matches = KeywordIndex.search(KeywordIndex.terms(from: previous), in: notes)
+        }
+        if matches.isEmpty && useAllIfNone {
+            matches = notes.sorted { $0.dateCreated > $1.dateCreated }
         }
         if matches.isEmpty { return FoundAnswer(text: "I couldn't find anything about that in your notes.") }
 

@@ -235,6 +235,7 @@ struct Note: Identifiable, Codable, Equatable {
     var dateCreated: Date = Date()
     var dateModified: Date = Date()
     var isPrivate: Bool = false
+    var folderName: String = ""
 
     init(title: String, body: String) {
         self.title = title
@@ -258,6 +259,7 @@ struct Note: Identifiable, Codable, Equatable {
         dateCreated = try container.decodeIfPresent(Date.self, forKey: .dateCreated) ?? Date()
         dateModified = try container.decodeIfPresent(Date.self, forKey: .dateModified) ?? Date()
         isPrivate = try container.decodeIfPresent(Bool.self, forKey: .isPrivate) ?? false
+        folderName = try container.decodeIfPresent(String.self, forKey: .folderName) ?? ""
     }
 }
 
@@ -305,6 +307,11 @@ final class NotesStore: ObservableObject {
             changed[index].isPrivate = value
         }
         notes = changed
+    }
+
+    func setFolder(_ id: UUID, _ folder: String) {
+        guard let index = notes.firstIndex(where: { $0.id == id }) else { return }
+        notes[index].folderName = folder
     }
 
     func delete(ids: [UUID]) {
@@ -359,6 +366,7 @@ final class NotesStore: ObservableObject {
                     updated += 1
                 } else {
                     if note.isPrivate { merged[index].isPrivate = true }
+                    if merged[index].folderName.isEmpty { merged[index].folderName = note.folderName }
                     kept += 1
                 }
             } else {
@@ -1035,6 +1043,17 @@ struct NoteDetailView: View {
                     .font(.subheadline.weight(.semibold))
             }
             .tint(settings.theme.endColor)
+
+            Picker(selection: Binding(
+                get: { note.folderName },
+                set: { notesStore.setFolder(note.id, $0) }
+            )) {
+                Text("No folder").tag("")
+                ForEach(FolderStore.shared.all(notesStore.notes)) { Text($0.name).tag($0.name) }
+            } label: {
+                Label("Folder", systemImage: "folder")
+            }
+            .pickerStyle(.menu)
         }
     }
 
@@ -1323,6 +1342,7 @@ struct AskView: View {
     @State private var conversationHistory: [ConversationTurn] = []
     @State private var historyPrivateIDs: Set<UUID> = []
     @AppStorage("sahand_info_think_harder") private var thinkHarder = false
+    @AppStorage("sahand_info_ask_folder") private var askFolder = ""
     @FocusState private var isInputFocused: Bool
 
     private let suggestions = [
@@ -1368,6 +1388,17 @@ struct AskView: View {
                             .labelStyle(.titleAndIcon)
                     }
                     .toggleStyle(.button)
+                }
+                ToolbarItem(placement: .navigationBarLeading) {
+                    Menu {
+                        Picker("Scan", selection: $askFolder) {
+                            Text("All notes").tag("")
+                            ForEach(FolderStore.shared.all(notesStore.notes)) { Text($0.name).tag($0.name) }
+                        }
+                    } label: {
+                        Label(askFolder.isEmpty ? "All notes" : askFolder, systemImage: "folder")
+                            .labelStyle(.titleAndIcon)
+                    }
                 }
                 if !messages.isEmpty {
                     ToolbarItem(placement: .navigationBarTrailing) {
@@ -2476,6 +2507,8 @@ struct ContentView: View {
         TabView {
             NotesListView()
                 .tabItem { Label("Notes", systemImage: "note.text") }
+            FoldersView()
+                .tabItem { Label("Folders", systemImage: "folder") }
             AskView()
                 .tabItem { Label("Ask", systemImage: "sparkles") }
             DateView()
