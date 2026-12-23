@@ -30,31 +30,31 @@ enum AppTheme: String, CaseIterable, Identifiable, Codable {
 
     var startColor: Color {
         switch self {
-        case .classic: return Color(red: 0.40, green: 0.36, blue: 0.98)
-        case .sunset: return Color(red: 0.98, green: 0.42, blue: 0.32)
-        case .forest: return Color(red: 0.13, green: 0.50, blue: 0.36)
-        case .ocean: return Color(red: 0.10, green: 0.50, blue: 0.78)
-        case .rose: return Color(red: 0.90, green: 0.36, blue: 0.56)
-        case .amber: return Color(red: 0.95, green: 0.65, blue: 0.10)
-        case .mint: return Color(red: 0.10, green: 0.70, blue: 0.55)
-        case .berry: return Color(red: 0.55, green: 0.10, blue: 0.35)
-        case .slate: return Color(red: 0.30, green: 0.36, blue: 0.44)
-        case .plum: return Color(red: 0.45, green: 0.20, blue: 0.55)
+        case .classic: return Color(red: 0.31, green: 0.27, blue: 0.90)
+        case .sunset: return Color(red: 0.86, green: 0.24, blue: 0.28)
+        case .forest: return Color(red: 0.05, green: 0.37, blue: 0.27)
+        case .ocean: return Color(red: 0.03, green: 0.35, blue: 0.66)
+        case .rose: return Color(red: 0.74, green: 0.16, blue: 0.42)
+        case .amber: return Color(red: 0.68, green: 0.36, blue: 0.02)
+        case .mint: return Color(red: 0.02, green: 0.46, blue: 0.42)
+        case .berry: return Color(red: 0.45, green: 0.06, blue: 0.32)
+        case .slate: return Color(red: 0.20, green: 0.26, blue: 0.36)
+        case .plum: return Color(red: 0.32, green: 0.12, blue: 0.45)
         }
     }
 
     var endColor: Color {
         switch self {
-        case .classic: return Color(red: 0.72, green: 0.34, blue: 0.86)
-        case .sunset: return Color(red: 0.98, green: 0.72, blue: 0.24)
-        case .forest: return Color(red: 0.42, green: 0.78, blue: 0.44)
-        case .ocean: return Color(red: 0.40, green: 0.80, blue: 0.86)
-        case .rose: return Color(red: 0.98, green: 0.62, blue: 0.70)
-        case .amber: return Color(red: 0.99, green: 0.84, blue: 0.35)
-        case .mint: return Color(red: 0.55, green: 0.92, blue: 0.78)
-        case .berry: return Color(red: 0.85, green: 0.30, blue: 0.55)
-        case .slate: return Color(red: 0.58, green: 0.66, blue: 0.74)
-        case .plum: return Color(red: 0.72, green: 0.48, blue: 0.82)
+        case .classic: return Color(red: 0.55, green: 0.30, blue: 0.86)
+        case .sunset: return Color(red: 0.93, green: 0.45, blue: 0.12)
+        case .forest: return Color(red: 0.17, green: 0.55, blue: 0.32)
+        case .ocean: return Color(red: 0.02, green: 0.55, blue: 0.66)
+        case .rose: return Color(red: 0.89, green: 0.34, blue: 0.50)
+        case .amber: return Color(red: 0.84, green: 0.52, blue: 0.02)
+        case .mint: return Color(red: 0.05, green: 0.60, blue: 0.48)
+        case .berry: return Color(red: 0.70, green: 0.15, blue: 0.50)
+        case .slate: return Color(red: 0.38, green: 0.46, blue: 0.58)
+        case .plum: return Color(red: 0.55, green: 0.28, blue: 0.66)
         }
     }
 
@@ -94,27 +94,32 @@ private struct AmbientBackground: View {
     @EnvironmentObject private var settings: SettingsStore
 
     var body: some View {
-        GeometryReader { proxy in
-            ZStack {
-                Color(.systemGroupedBackground)
-                Circle()
-                    .fill(settings.theme.startColor.opacity(0.13))
-                    .frame(width: 340, height: 340)
-                    .blur(radius: 90)
-                    .position(x: proxy.size.width * 0.12, y: proxy.size.height * 0.10)
-                Circle()
-                    .fill(settings.theme.endColor.opacity(0.11))
-                    .frame(width: 380, height: 380)
-                    .blur(radius: 110)
-                    .position(x: proxy.size.width * 0.95, y: proxy.size.height * 0.30)
-            }
+        ZStack {
+            Color(.systemGroupedBackground)
+            LinearGradient(colors: [settings.theme.startColor.opacity(0.16), settings.theme.endColor.opacity(0.05), .clear],
+                           startPoint: .top, endPoint: .center)
         }
         .ignoresSafeArea()
     }
 }
 
-/// A capsule toggle used for category chips and reminder filters — filled with the
-/// theme gradient when selected, quiet card-style when not.
+/// The colored "book spine" on the edge of notes and answers.
+struct Spine: ViewModifier {
+    @EnvironmentObject var settings: SettingsStore
+    var radius: CGFloat = 20
+    var muted = false
+
+    func body(content: Content) -> some View {
+        content
+            .overlay(alignment: .leading) {
+                Rectangle()
+                    .fill(muted ? AnyShapeStyle(Color.secondary) : AnyShapeStyle(settings.theme.gradient))
+                    .frame(width: 5)
+            }
+            .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
+    }
+}
+
 private struct SelectablePill: View {
     @EnvironmentObject private var settings: SettingsStore
     let title: String
@@ -175,9 +180,9 @@ private struct CategoryChipsRow: View {
 private struct ScaleButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .scaleEffect(configuration.isPressed ? 0.9 : 1)
-            .opacity(configuration.isPressed ? 0.85 : 1)
-            .animation(.snappy(duration: 0.2), value: configuration.isPressed)
+            .scaleEffect(configuration.isPressed ? 0.90 : 1)
+            .animation(.spring(response: 0.3, dampingFraction: 0.55), value: configuration.isPressed)
+            .sensoryFeedback(.impact(weight: .light), trigger: configuration.isPressed)
     }
 }
 
@@ -236,6 +241,7 @@ struct Note: Identifiable, Codable, Equatable {
     var dateModified: Date = Date()
     var isPrivate: Bool = false
     var folderName: String = ""
+    var tags: [Tag] = []
 
     init(title: String, body: String) {
         self.title = title
@@ -260,6 +266,7 @@ struct Note: Identifiable, Codable, Equatable {
         dateModified = try container.decodeIfPresent(Date.self, forKey: .dateModified) ?? Date()
         isPrivate = try container.decodeIfPresent(Bool.self, forKey: .isPrivate) ?? false
         folderName = try container.decodeIfPresent(String.self, forKey: .folderName) ?? ""
+        tags = try container.decodeIfPresent([Tag].self, forKey: .tags) ?? []
     }
 }
 
@@ -282,7 +289,7 @@ final class NotesStore: ObservableObject {
 
     init() {
         load()
-        if notes.isEmpty {
+        if notes.isEmpty && !Vault.exists(storageKey) {
             notes = [
                 Note(
                     title: "Welcome",
@@ -314,18 +321,36 @@ final class NotesStore: ObservableObject {
         notes[index].folderName = folder
     }
 
+    func setFolder(ids: Set<UUID>, _ folder: String) {
+        var changed = notes
+        for i in changed.indices where ids.contains(changed[i].id) { changed[i].folderName = folder }
+        notes = changed
+    }
+
+    func toggleTag(_ id: UUID, _ tag: Tag) {
+        guard let i = notes.firstIndex(where: { $0.id == id }) else { return }
+        if notes[i].tags.contains(tag) { notes[i].tags.removeAll { $0 == tag } }
+        else { notes[i].tags.append(tag) }
+    }
+
+    func removeTag(_ tag: Tag) {
+        var changed = notes
+        for i in changed.indices { changed[i].tags.removeAll { $0 == tag } }
+        notes = changed
+    }
+
     func delete(ids: [UUID]) {
         notes.removeAll { ids.contains($0.id) }
     }
 
     private func save() {
         if let data = try? JSONEncoder().encode(notes) {
-            UserDefaults.standard.set(data, forKey: storageKey)
+            Vault.write(data, storageKey)
         }
     }
 
     private func load() {
-        guard let data = UserDefaults.standard.data(forKey: storageKey) else { return }
+        guard let data = Vault.read(storageKey) else { return }
         guard let decoded = try? JSONDecoder().decode([Note].self, from: data) else {
             // Saved notes exist but can't be read: keep a copy before anything overwrites them.
             let name = "SahandInfo-unreadable-\(Int(Date().timeIntervalSince1970)).json"
@@ -338,7 +363,8 @@ final class NotesStore: ObservableObject {
     private func writeSafetyFile(_ data: Data, name: String) -> Bool {
         guard let folder = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else { return false }
         do {
-            try data.write(to: folder.appendingPathComponent(name), options: .atomic)
+            guard let locked = Vault.backup(data) else { return false }
+            try locked.write(to: folder.appendingPathComponent(name), options: .atomic)
             return true
         } catch {
             return false
@@ -362,11 +388,14 @@ final class NotesStore: ObservableObject {
                 if note.dateModified > merged[index].dateModified {
                     var newer = note
                     newer.isPrivate = note.isPrivate || merged[index].isPrivate
+                    if newer.folderName.isEmpty { newer.folderName = merged[index].folderName }
+                    if newer.tags.isEmpty { newer.tags = merged[index].tags }
                     merged[index] = newer
                     updated += 1
                 } else {
                     if note.isPrivate { merged[index].isPrivate = true }
                     if merged[index].folderName.isEmpty { merged[index].folderName = note.folderName }
+                    if merged[index].tags.isEmpty { merged[index].tags = note.tags }
                     kept += 1
                 }
             } else {
@@ -772,6 +801,7 @@ struct NotesListView: View {
     @State private var didTapAdd = false
     @State private var showingSettings = false
     @State private var categoryFilter: String? = nil
+    @State private var tagFilter: Set<Tag> = []
 
     struct NoteDestination: Hashable {
         let id: UUID
@@ -788,8 +818,12 @@ struct NotesListView: View {
 
     private var filteredNotes: [Note] {
         var base = sortedNotes
-        if let categoryFilter {
+        if let categoryFilter, availableCategories.contains(categoryFilter) {
             base = base.filter { $0.categoryEnglish == categoryFilter }
+        }
+        let activeTags = tagFilter.intersection(Set(notesStore.notes.flatMap { $0.tags }))
+        if !activeTags.isEmpty {
+            base = base.filter { activeTags.isSubset(of: Set($0.tags)) }
         }
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard !query.isEmpty else { return base }
@@ -805,6 +839,8 @@ struct NotesListView: View {
                     if !availableCategories.isEmpty {
                         CategoryChipsRow(categories: availableCategories, selection: $categoryFilter, allLabel: "All Notes")
                     }
+
+                    TagFilterRow(selection: $tagFilter)
 
                     Group {
                         if sortedNotes.isEmpty {
@@ -904,8 +940,8 @@ struct NoteRowView: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .top, spacing: 8) {
                 Text(note.title.isEmpty ? "Untitled" : note.title)
-                    .font(.headline)
-                    .fontDesign(.rounded)
+                    .font(.title3.weight(.semibold))
+                    .fontDesign(.serif)
                     .foregroundStyle(.primary)
                     .lineLimit(1)
 
@@ -929,6 +965,10 @@ struct NoteRowView: View {
                 .foregroundStyle(.secondary)
                 .lineLimit(2)
 
+            if !note.tags.isEmpty {
+                TagChips(tags: note.tags)
+            }
+
             HStack(spacing: 8) {
                 if !note.categoryEnglish.isEmpty {
                     Text(note.categoryKurdish.isEmpty ? note.categoryEnglish : "\(note.categoryEnglish) · \(note.categoryKurdish)")
@@ -947,7 +987,10 @@ struct NoteRowView: View {
             }
         }
         .padding(16)
+        .padding(.leading, 4)
         .cardBackground()
+        .modifier(Spine(muted: note.isPrivate))
+        .shadow(color: settings.theme.startColor.opacity(0.10), radius: 10, x: 0, y: 5)
     }
 }
 
@@ -960,6 +1003,15 @@ struct NoteDetailView: View {
     var highlightText: String? = nil
     var highlightColor: Color = Color(red: 1.0, green: 0.8, blue: 0.2)
     var startInEditMode: Bool = false
+
+    // Needed so other files can open a note.
+    init(noteID: UUID, highlightText: String? = nil,
+         highlightColor: Color = Color(red: 1.0, green: 0.8, blue: 0.2), startInEditMode: Bool = false) {
+        self.noteID = noteID
+        self.highlightText = highlightText
+        self.highlightColor = highlightColor
+        self.startInEditMode = startInEditMode
+    }
 
     @State private var isEditing = false
     @State private var draftTitle = ""
@@ -1014,16 +1066,21 @@ struct NoteDetailView: View {
                         focusedField = .title
                     }
                 }
+                .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
+                    // Save typed text before the app locks itself.
+                    if isEditing, let current = notesStore.notes.first(where: { $0.id == noteID }),
+                       draftTitle != current.title || draftBody != current.body {
+                        saveDraft(originalNote: current)
+                    }
+                }
                 .onDisappear {
-                    // Bug fix: tapping "+" creates a real, empty note right away so it
-                    // can be navigated to in edit mode. Previously, backing out of that
-                    // screen without tapping "Save" left a permanent blank "Untitled"
-                    // note behind. Now an abandoned brand-new note is discarded instead.
-                    guard startInEditMode, isEditing else { return }
-                    let emptyTitle = draftTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                    let emptyBody = draftBody.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                    if emptyTitle && emptyBody {
+                    // Leaving without "Save" keeps the text. An empty brand-new note is discarded.
+                    guard isEditing, let current = notesStore.notes.first(where: { $0.id == noteID }) else { return }
+                    let empty = (draftTitle + draftBody).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    if empty && startInEditMode && current.title.isEmpty && current.body.isEmpty {
                         notesStore.delete(ids: [noteID])
+                    } else if draftTitle != current.title || draftBody != current.body {
+                        saveDraft(originalNote: current)
                     }
                 }
             } else {
@@ -1054,6 +1111,8 @@ struct NoteDetailView: View {
                 Label("Folder", systemImage: "folder")
             }
             .pickerStyle(.menu)
+
+            NoteTagsBar(noteID: note.id)
         }
     }
 
@@ -1106,7 +1165,7 @@ struct NoteDetailView: View {
             VStack(alignment: .leading, spacing: 16) {
                 VStack(alignment: .leading, spacing: 10) {
                     Text(note.title.isEmpty ? "Untitled" : note.title)
-                        .font(.system(.largeTitle, design: .rounded, weight: .bold))
+                        .font(.system(.largeTitle, design: .serif, weight: .bold))
                         .fixedSize(horizontal: false, vertical: true)
 
                     if !note.categoryEnglish.isEmpty {
@@ -1294,6 +1353,8 @@ private struct ChatBubbleAssistantPlain: View {
                     .fill(Color(.secondarySystemGroupedBackground))
                     .shadow(color: .black.opacity(0.04), radius: 6, x: 0, y: 3)
                 }
+                .modifier(Spine(radius: 16))
+                .textSelection(.enabled)
             Spacer(minLength: 48)
         }
     }
@@ -1341,6 +1402,7 @@ struct AskView: View {
     @State private var didAsk = false
     @State private var conversationHistory: [ConversationTurn] = []
     @State private var historyPrivateIDs: Set<UUID> = []
+    @State private var followUps: [String] = []
     @AppStorage("sahand_info_think_harder") private var thinkHarder = false
     @AppStorage("sahand_info_ask_folder") private var askFolder = ""
     @FocusState private var isInputFocused: Bool
@@ -1373,6 +1435,7 @@ struct AskView: View {
                 .contentShape(Rectangle())
                 .simultaneousGesture(TapGesture().onEnded { dismissKeyboard() })
 
+                followUpRow
                 inputBar
             }
             .background(AmbientBackground())
@@ -1396,7 +1459,7 @@ struct AskView: View {
                             ForEach(FolderStore.shared.all(notesStore.notes)) { Text($0.name).tag($0.name) }
                         }
                     } label: {
-                        Label(askFolder.isEmpty ? "All notes" : askFolder, systemImage: "folder")
+                        Label(FolderStore.shared.all(notesStore.notes).contains { $0.name == askFolder } ? askFolder : "All notes", systemImage: "folder")
                             .labelStyle(.titleAndIcon)
                     }
                 }
@@ -1404,6 +1467,8 @@ struct AskView: View {
                     ToolbarItem(placement: .navigationBarTrailing) {
                         Button(role: .destructive) {
                             withAnimation(.snappy) { messages.removeAll() }
+                            conversationHistory.removeAll()
+                            followUps = []
                         } label: {
                             Image(systemName: "xmark.circle.fill")
                                 .font(.title3)
@@ -1617,8 +1682,10 @@ struct AskView: View {
         switch undo {
         case .restoreNote(let note):
             var restored = note
-            if notesStore.notes.first(where: { $0.id == note.id })?.isPrivate == true {
-                restored.isPrivate = true
+            if let now = notesStore.notes.first(where: { $0.id == note.id }) {
+                restored.isPrivate = restored.isPrivate || now.isPrivate
+                restored.folderName = now.folderName
+                restored.tags = now.tags
             }
             notesStore.update(restored)
         case .removeNote(let id):
@@ -1639,6 +1706,32 @@ struct AskView: View {
         if let index = messages.firstIndex(where: { $0.id == messageID }) {
             withAnimation(.snappy) {
                 messages[index] = ChatMessage(id: messageID, kind: .plainText("Okay, kept it."))
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var followUpRow: some View {
+        if !followUps.isEmpty && !messages.isEmpty {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(followUps, id: \.self) { text in
+                        Button {
+                            questionText = text
+                            sendQuestion()
+                        } label: {
+                            Label(text, systemImage: "arrow.turn.down.right")
+                                .font(.subheadline.weight(.medium))
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 9)
+                                .background(settings.theme.endColor.opacity(0.14), in: Capsule())
+                                .foregroundStyle(Color.primary)
+                        }
+                        .buttonStyle(ScaleButtonStyle())
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
             }
         }
     }
@@ -1688,9 +1781,12 @@ struct AskView: View {
     private func sendQuestion() {
         let trimmed = questionText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
+        // The local model can only answer one question at a time.
+        guard !messages.contains(where: { $0.kind == .plainText("Thinking…") }) else { return }
         dismissKeyboard()
         didAsk.toggle()
         questionText = ""
+        followUps = []
 
         withAnimation(.snappy) {
             messages.append(ChatMessage(kind: .userQuestion(trimmed)))
@@ -1744,21 +1840,32 @@ struct AskView: View {
                     let outcome = await Assistant.handle(trimmed, history: historySnapshot, store: notesStore, settings: settings)
                     let kind: ChatMessage.Kind
                     var remember = "Done."
+                    var next: [String] = []
                     switch outcome {
                     case .answer(let found):
                         kind = foundKind(found)
-                        remember = found.text
+                        let titles = notesStore.notes.filter { found.noteIDs.contains($0.id) }.prefix(3).map { $0.title }
+                        remember = found.text + (titles.isEmpty ? "" : " (note: \(titles.joined(separator: ", ")))")
+                        next = titles.isEmpty
+                            ? ["Explain more", "Give an example", "Make it shorter"]
+                            : ["What else do my notes say about it?", "When was that, in my notes?", "Open that note"]
                     case .done(let text, let undo):
                         kind = .actionResult(text: text, undo: undo)
+                        if !text.hasSuffix("is now Private.") {
+                            remember = text
+                            next = ["Open that note", "Remind me about it tomorrow at 9am"]
+                        }
                     case .confirmDelete(let note):
                         kind = .confirmDelete(note: note)
                     case .open(let note, let text):
                         kind = .plainText(text)
+                        if !note.isPrivate { remember = text }
                         path.append(AskDestination(noteID: note.id, highlight: nil))
                     }
                     conversationHistory.append(ConversationTurn(role: "user", text: trimmed))
                     conversationHistory.append(ConversationTurn(role: "model", text: remember))
                     conversationHistory = Array(conversationHistory.suffix(20))
+                    followUps = next
                     if let index = messages.firstIndex(where: { $0.id == thinkingID }) {
                         withAnimation(.snappy) {
                             messages[index] = ChatMessage(id: thinkingID, kind: kind)
@@ -2072,6 +2179,15 @@ struct SettingsView: View {
                         .cardBackground()
                     }
 
+                    NavigationLink {
+                        TagsSettingsView()
+                    } label: {
+                        actionRowLabel("Manage Tags", systemImage: "tag.fill")
+                    }
+                    .buttonStyle(.plain)
+                    .padding(16)
+                    .cardBackground()
+
                     ModelSettingsView()
 
                     // Note writing pattern
@@ -2176,7 +2292,7 @@ struct SettingsView: View {
                             }
                             .buttonStyle(.plain)
 
-                            Text("Export saves all your notes to one file. The file is not locked, so anyone who opens it can read everything, including passwords. Use Share, then Save to Files, and choose On My iPad or On My iPhone. Importing never deletes notes. If a note exists in both places, the newer one is kept.")
+                            Text("Export saves all your notes to one file. The file is locked with your app password. You need the same password to import it. Use Share, then Save to Files, and choose On My iPad or On My iPhone. Importing never deletes notes. If a note exists in both places, the newer one is kept.")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
 
@@ -2242,9 +2358,13 @@ struct SettingsView: View {
         let filename = "SahandInfoNotes-\(formatter.string(from: Date())).json"
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(filename)
         do {
-            try data.write(to: url, options: .atomic)
+            guard let locked = Vault.backup(data) else {
+                importStatusMessage = "Couldn't lock the export file."
+                return
+            }
+            try locked.write(to: url, options: .atomic)
             // Read the file back to make sure it is complete.
-            let saved = try JSONDecoder().decode([Note].self, from: Data(contentsOf: url))
+            let saved = try JSONDecoder().decode([Note].self, from: Vault.openBackup(Data(contentsOf: url)) ?? Data())
             guard saved.map({ [$0.id.uuidString, $0.title, $0.body] }) == notesStore.notes.map({ [$0.id.uuidString, $0.title, $0.body] }) else {
                 importStatusMessage = "The backup didn't match your notes. Please try again."
                 return
@@ -2262,7 +2382,10 @@ struct SettingsView: View {
             let didStartAccessing = url.startAccessingSecurityScopedResource()
             defer { if didStartAccessing { url.stopAccessingSecurityScopedResource() } }
             do {
-                let data = try Data(contentsOf: url)
+                guard let data = Vault.openBackup(try Data(contentsOf: url)) else {
+                    importStatusMessage = "This backup was locked with a different password."
+                    return
+                }
                 let decoded = try JSONDecoder().decode([Note].self, from: data)
                 guard !decoded.isEmpty else {
                     importStatusMessage = "That file didn't contain any notes."
@@ -2315,7 +2438,7 @@ struct DateView: View {
 
     private var reminderNotes: [Note] {
         var withReminders = notesStore.notes.filter { $0.reminderDate != nil }
-        if let categoryFilter {
+        if let categoryFilter, availableCategories.contains(categoryFilter) {
             withReminders = withReminders.filter { $0.categoryEnglish == categoryFilter }
         }
         switch filter {
@@ -2437,8 +2560,8 @@ struct DateView: View {
 
             VStack(alignment: .leading, spacing: 5) {
                 Text(note.title.isEmpty ? "Untitled" : note.title)
-                    .font(.headline)
-                    .fontDesign(.rounded)
+                    .font(.title3.weight(.semibold))
+                    .fontDesign(.serif)
                     .foregroundStyle(note.isReminderCompleted ? .secondary : .primary)
                     .strikethrough(note.isReminderCompleted)
 
@@ -2520,13 +2643,11 @@ struct ContentView: View {
 
 @main
 struct SahandInfoApp: App {
-    @StateObject private var notesStore = NotesStore()
     @StateObject private var settings = SettingsStore()
 
     var body: some Scene {
         WindowGroup {
-            ContentView()
-                .environmentObject(notesStore)
+            RootView()
                 .environmentObject(settings)
         }
     }

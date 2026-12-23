@@ -96,6 +96,7 @@ final class ModelStore: NSObject, ObservableObject, URLSessionDownloadDelegate {
         do {
             try? FileManager.default.removeItem(at: path(model))
             try FileManager.default.moveItem(at: location, to: path(model))
+            if !isReady { selectedID = model.id } // use it if the picked one is missing
             message = "\(model.name) is ready."
         } catch {
             message = "Couldn't save the model. Check free storage."

@@ -44,7 +44,7 @@ enum Assistant {
     static func handle(_ message: String, history: [ConversationTurn], store: NotesStore, settings: SettingsStore) async -> AssistantOutcome {
         if !ModelStore.shared.isReady { return say("Download a model first in Settings, under Offline Model.") }
 
-        let context = history.suffix(6).map {
+        let context = history.suffix(8).map {
             "\($0.role == "user" ? "User" : "You") said: \($0.text.prefix(300))\n"
         }.joined()
         let previous = history.last(where: { $0.role == "user" })?.text ?? ""
@@ -69,8 +69,17 @@ enum Assistant {
         let target = field("target")
         let text = field("text")
         let open = store.notes.filter { !$0.isPrivate } // notes the AI may read or change
+        // Only an exact or clear title match, so the wrong note is not changed.
         func find(_ list: [Note]) -> Note? {
-            QuestionAnswerer.bestMatchingNote(for: target.isEmpty ? message : target, in: list)
+            let wanted = target.lowercased()
+            if wanted.isEmpty { return nil }
+            if let exact = list.first(where: { $0.title.lowercased() == wanted }) { return exact }
+            let close = list.filter {
+                let title = $0.title.lowercased()
+                return title.count >= 3 && title != "untitled" && (title.contains(wanted) || wanted.contains(title))
+            }
+            if let best = close.first { return best }
+            return QuestionAnswerer.topMatchingNotes(for: target, in: list, limit: 1).first
         }
         func name(_ note: Note) -> String { note.title.isEmpty ? "Untitled" : note.title }
         func change(_ note: Note, _ reply: String, _ edit: (inout Note) -> Void) -> AssistantOutcome {
@@ -91,7 +100,16 @@ enum Assistant {
                     return .answer(FoundAnswer(text: readable.map { "• " + name($0) }.joined(separator: "\n"), noteIDs: readable.map { $0.id }))
                 }
             }
-            if let found = await SmartSearch.answer(question: message, previous: previous, notes: readable, ignore: scope, useAllIfNone: !scope.isEmpty) {
+            // Turn a follow-up like "and how much was it?" into a full question.
+            var question = message
+            if !history.isEmpty,
+               let full = await LocalAI.shared.complete(
+                   system: "Rewrite the new message as one complete question. Replace words like it, that or there with what they mean in the earlier messages. If it is already complete, repeat it. Keep the same language. Reply with ONLY the question.",
+                   user: "\(context)New message: \(message)", allowThink: false),
+               full.count < 200 {
+                question = full
+            }
+            if let found = await SmartSearch.answer(question: question, previous: previous, notes: readable, ignore: scope, useAllIfNone: !scope.isEmpty) {
                 return .answer(found)
             }
         case "create":
@@ -113,12 +131,18 @@ enum Assistant {
             return change(note, "Added to “\(name(note))”.") { $0.body += ($0.body.isEmpty ? "" : "\n") + text }
         case "edit":
             guard let note = find(open) else { return missing }
-            guard note.body.count < 3000 else { return say("“\(name(note))” is too long for me to rewrite safely.") }
+            guard note.body.count < 1500 else { return say("“\(name(note))” is too long for me to rewrite safely.") }
             let body = await LocalAI.shared.complete(
                 system: "Apply the requested change to the note. Reply with ONLY the complete new note text. Keep everything else exactly.",
                 user: "Note:\n\(note.body)\n\nRequest: \(message)", allowThink: false)
             guard let body else { return say("I couldn't rewrite that note. Nothing was changed.") }
-            return change(note, "Updated “\(name(note))”. Please check it, or tap Undo.") { $0.body = body }
+            // Never replace a note with a cut-off reply.
+            let shorten = ["remove", "delete", "short"].contains { low.contains($0) }
+            guard shorten || body.count * 2 >= note.body.count else { return say("The rewrite looked incomplete, so nothing was changed.") }
+            guard let latest = store.notes.first(where: { $0.id == note.id }), latest.body == note.body else {
+                return say("The note changed while I was working, so I left it alone.")
+            }
+            return change(latest, "Updated “\(name(latest))”. Please check it, or tap Undo.") { $0.body = body }
         case "delete":
             guard let note = find(open) else { return missing }
             return .confirmDelete(note)
@@ -130,7 +154,9 @@ enum Assistant {
             store.setPrivate([note.id], true)
             return .done("“\(name(note))” is now Private.", nil)
         case "remind", "done":
-            let date = AIProtocol.reminderDateFormatter.date(from: field("when"))
+            var when = field("when")
+            if when.count == 16 { when += ":00" } // the model sometimes leaves out seconds
+            let date = AIProtocol.reminderDateFormatter.date(from: when)
             if action == "remind" && date == nil { return say("When should I remind you?") }
             if let note = find(open), !target.isEmpty {
                 return change(note, action == "done" ? "Marked “\(name(note))” as done." : "Reminder set on “\(name(note))”.") {

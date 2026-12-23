@@ -42,7 +42,7 @@ enum KeywordIndex {
         sqlite3_prepare_v2(db, "INSERT INTO n(rowid, title, body) VALUES (?, ?, ?)", -1, &insert, nil)
         for (index, note) in notes.enumerated() {
             sqlite3_bind_int64(insert, 1, Int64(index))
-            sqlite3_bind_text(insert, 2, clean("\(note.title) \(note.categoryEnglish)"), -1, transient)
+            sqlite3_bind_text(insert, 2, clean("\(note.title) \(note.categoryEnglish) \(note.tags.map { $0.label }.joined(separator: " "))"), -1, transient)
             sqlite3_bind_text(insert, 3, clean(note.body), -1, transient)
             sqlite3_step(insert)
             sqlite3_reset(insert)
@@ -154,6 +154,11 @@ enum SmartSearch {
         return nil
     }
 
+    /// Small models sometimes write 1 as "1".
+    private static func number(_ value: Any?) -> Int? {
+        (value as? Int) ?? (value as? String).flatMap { Int($0) }
+    }
+
     /// Cuts a long note into small pieces around the matching lines.
     private static func pieces(_ note: Note, terms: [String]) -> [String] {
         if note.body.count <= 900 { return [note.body] }
@@ -236,7 +241,7 @@ enum SmartSearch {
             If these notes do not contain the answer, reply {"found":false}. Never guess.
             """, "\(block(batch))\n\nQuestion: \(question)")
             if reply?["found"] as? Bool == true, let text = reply?["answer"] as? String,
-               let n = reply?["note"] as? Int, batch.indices.contains(n - 1) {
+               let n = number(reply?["note"]), batch.indices.contains(n - 1) {
                 return FoundAnswer(text: text, noteIDs: [batch[n - 1].note.id], value: reply?["value"] as? String ?? "")
             }
         }
@@ -271,7 +276,7 @@ enum SmartSearch {
                 continue
             }
             for result in results {
-                guard let n = result["note"] as? Int, batch.indices.contains(n - 1) else { continue }
+                guard let n = number(result["note"]), batch.indices.contains(n - 1) else { continue }
                 let note = batch[n - 1].note
                 for line in result["visits"] as? [String] ?? [] where !line.isEmpty {
                     let day = DateLogic.day(of: line, noteDate: note.dateCreated)
