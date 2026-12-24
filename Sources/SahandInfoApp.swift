@@ -91,16 +91,7 @@ extension View {
 /// Soft out-of-focus theme-colored glows floating over the system grouped background.
 /// Gives every tab a modern, ambient feel that follows the user's chosen theme.
 private struct AmbientBackground: View {
-    @EnvironmentObject private var settings: SettingsStore
-
-    var body: some View {
-        ZStack {
-            Color(.systemGroupedBackground)
-            LinearGradient(colors: [settings.theme.startColor.opacity(0.16), settings.theme.endColor.opacity(0.05), .clear],
-                           startPoint: .top, endPoint: .center)
-        }
-        .ignoresSafeArea()
-    }
+    var body: some View { LivingBackground() }
 }
 
 /// The colored "book spine" on the edge of notes and answers.
@@ -242,6 +233,7 @@ struct Note: Identifiable, Codable, Equatable {
     var isPrivate: Bool = false
     var folderName: String = ""
     var tags: [Tag] = []
+    var materials: [CopyItem] = []
 
     init(title: String, body: String) {
         self.title = title
@@ -267,12 +259,18 @@ struct Note: Identifiable, Codable, Equatable {
         isPrivate = try container.decodeIfPresent(Bool.self, forKey: .isPrivate) ?? false
         folderName = try container.decodeIfPresent(String.self, forKey: .folderName) ?? ""
         tags = try container.decodeIfPresent([Tag].self, forKey: .tags) ?? []
+        materials = try container.decodeIfPresent([CopyItem].self, forKey: .materials) ?? []
     }
 }
 
 extension Note {
     var previewText: String {
-        let trimmed = body.trimmingCharacters(in: .whitespacesAndNewlines)
+        var shown: String = body
+        // Hidden copy material never shows in note previews.
+        for item in materials where item.isHidden {
+            shown = shown.replacingOccurrences(of: item.text, with: "••••••••")
+        }
+        let trimmed = shown.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return "No additional text" }
         return trimmed.replacingOccurrences(of: "\n", with: " ")
     }
@@ -390,6 +388,7 @@ final class NotesStore: ObservableObject {
                     newer.isPrivate = note.isPrivate || merged[index].isPrivate
                     if newer.folderName.isEmpty { newer.folderName = merged[index].folderName }
                     if newer.tags.isEmpty { newer.tags = merged[index].tags }
+                    if newer.materials.isEmpty { newer.materials = merged[index].materials }
                     merged[index] = newer
                     updated += 1
                 } else {
@@ -802,6 +801,7 @@ struct NotesListView: View {
     @State private var showingSettings = false
     @State private var categoryFilter: String? = nil
     @State private var tagFilter: Set<Tag> = []
+    @State private var deleteIDs: [UUID]? = nil
 
     struct NoteDestination: Hashable {
         let id: UUID
@@ -860,12 +860,13 @@ struct NotesListView: View {
                                     .listRowSeparator(.hidden)
                                     .listRowBackground(Color.clear)
                                     .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
-                                    .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                                        Button(role: .destructive) {
+                                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                                        Button {
                                             delete(note)
                                         } label: {
                                             Label("Delete", systemImage: "trash")
                                         }
+                                        .tint(.red)
                                     }
                                 }
                             }
@@ -894,6 +895,7 @@ struct NotesListView: View {
                 .sensoryFeedback(.impact(weight: .medium), trigger: didTapAdd)
             }
             .background(AmbientBackground())
+            .deleteNeedsPassword($deleteIDs)
             .navigationTitle("Notes")
             .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search notes")
             .toolbar {
@@ -926,9 +928,7 @@ struct NotesListView: View {
     }
 
     private func delete(_ note: Note) {
-        withAnimation(.snappy) {
-            notesStore.delete(ids: [note.id])
-        }
+        deleteIDs = [note.id]
     }
 }
 
@@ -1180,10 +1180,7 @@ struct NoteDetailView: View {
 
                 privateSwitch
 
-                Text(highlightedAttributedString(body: note.body, highlight: highlightText, color: highlightColor))
-                    .font(.body)
-                    .lineSpacing(5)
-                    .textSelection(.enabled)
+                MaterialNoteText(noteID: note.id, highlight: highlightText, highlightColor: highlightColor)
                     .frame(maxWidth: .infinity, alignment: .leading)
 
                 VStack(alignment: .leading, spacing: 6) {
@@ -1403,6 +1400,9 @@ struct AskView: View {
     @State private var conversationHistory: [ConversationTurn] = []
     @State private var historyPrivateIDs: Set<UUID> = []
     @State private var followUps: [String] = []
+    @State private var deleteIDs: [UUID]? = nil
+    @State private var deleteMessageID: UUID? = nil
+    @State private var deleteTitle = ""
     @AppStorage("sahand_info_think_harder") private var thinkHarder = false
     @AppStorage("sahand_info_ask_folder") private var askFolder = ""
     @FocusState private var isInputFocused: Bool
@@ -1439,6 +1439,7 @@ struct AskView: View {
                 inputBar
             }
             .background(AmbientBackground())
+            .deleteNeedsPassword($deleteIDs) { finishDelete() }
             .navigationTitle("Ask")
             .navigationBarTitleDisplayMode(.inline)
             .navigationDestination(for: AskDestination.self) { dest in
@@ -1686,20 +1687,19 @@ struct AskView: View {
                 restored.isPrivate = restored.isPrivate || now.isPrivate
                 restored.folderName = now.folderName
                 restored.tags = now.tags
+                restored.materials = now.materials
             }
             notesStore.update(restored)
         case .removeNote(let id):
-            notesStore.delete(ids: [id])
+            deleteMessageID = nil
+            deleteIDs = [id]
         }
     }
 
     private func confirmPendingDelete(note: Note, messageID: UUID) {
-        notesStore.delete(ids: [note.id])
-        if let index = messages.firstIndex(where: { $0.id == messageID }) {
-            withAnimation(.snappy) {
-                messages[index] = ChatMessage(id: messageID, kind: .plainText("Deleted \"\(note.title.isEmpty ? "Untitled" : note.title)\"."))
-            }
-        }
+        deleteTitle = note.title.isEmpty ? "Untitled" : note.title
+        deleteMessageID = messageID
+        deleteIDs = [note.id]
     }
 
     private func cancelPendingDelete(messageID: UUID) {
@@ -1733,6 +1733,13 @@ struct AskView: View {
                 .padding(.horizontal, 16)
                 .padding(.vertical, 8)
             }
+        }
+    }
+
+    private func finishDelete() {
+        guard let id = deleteMessageID, let index = messages.firstIndex(where: { $0.id == id }) else { return }
+        withAnimation(.snappy) {
+            messages[index] = ChatMessage(id: id, kind: .plainText("Deleted \"\(deleteTitle)\"."))
         }
     }
 

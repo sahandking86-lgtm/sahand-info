@@ -13,6 +13,8 @@ enum Vault {
     private static var password = ""
     private static var store: UserDefaults { .standard }
 
+    static func check(_ attempt: String) -> Bool { !password.isEmpty && attempt == password }
+
     static var isSetUp: Bool { store.data(forKey: checkKey) != nil }
 
     private static func derive(_ password: String, _ salt: Data) -> SymmetricKey? {
@@ -146,6 +148,7 @@ struct LockView: View {
         .frame(maxWidth: 360)
         .padding(32)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(LivingBackground())
     }
 
     private func submit() {
@@ -192,5 +195,43 @@ struct UnlockedView: View {
 
     var body: some View {
         ContentView().environmentObject(notesStore)
+    }
+}
+
+/// Asks for the app password before any note is deleted.
+struct DeletePassword: ViewModifier {
+    @Binding var ids: [UUID]?
+    var onDeleted: () -> Void
+    @EnvironmentObject var notesStore: NotesStore
+    @State var typed = ""
+    @State var wrong = false
+
+    func body(content: Content) -> some View {
+        content
+            .alert("Password to delete", isPresented: Binding(get: { ids != nil }, set: { if !$0 { ids = nil } }),
+                   presenting: ids) { list in
+                SecureField("Password", text: $typed)
+                Button("Delete", role: .destructive) {
+                    if Vault.check(typed) {
+                        notesStore.delete(ids: list)
+                        onDeleted()
+                    } else {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { wrong = true }
+                    }
+                    typed = ""
+                }
+                Button("Cancel", role: .cancel) { typed = "" }
+            } message: { _ in
+                Text("This can't be undone.")
+            }
+            .alert("Wrong password. Nothing was deleted.", isPresented: $wrong) {
+                Button("OK", role: .cancel) {}
+            }
+    }
+}
+
+extension View {
+    func deleteNeedsPassword(_ ids: Binding<[UUID]?>, onDeleted: @escaping () -> Void = {}) -> some View {
+        modifier(DeletePassword(ids: ids, onDeleted: onDeleted))
     }
 }

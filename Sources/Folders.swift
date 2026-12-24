@@ -213,6 +213,7 @@ struct FoldersView: View {
                 }
                 .padding(16)
             }
+            .background(LivingBackground())
             .searchable(text: $search, prompt: "Name or tag")
             .navigationTitle("Folders")
             .navigationDestination(item: $opened) { NoteDetailView(noteID: $0.id) }
@@ -261,6 +262,7 @@ struct FolderDetailView: View {
             }
             .padding(16)
         }
+        .background(LivingBackground())
         .navigationTitle(folderName)
         .navigationDestination(item: $opened) { NoteDetailView(noteID: $0.id, startInEditMode: $0.startEditing) }
         .toolbar {
