@@ -181,8 +181,8 @@ enum SmartSearch {
     }
 
     private static func block(_ items: [(note: Note, text: String)]) -> String {
-        items.enumerated().map { i, item in
-            "Note \(i + 1) (written \(DateLogic.show(item.note.dateCreated))):\nTitle: \(item.note.title)\n\(item.text)"
+        items.enumerated().map { (i, item) -> String in
+            return "Note \(i + 1) (written \(DateLogic.show(item.note.dateCreated))):\nTitle: \(item.note.title)\n\(item.text)"
         }.joined(separator: "\n\n")
     }
 
@@ -217,7 +217,8 @@ enum SmartSearch {
         let subject = plan?["subject"] as? String ?? ""
         var terms = KeywordIndex.terms(from: question) + KeywordIndex.terms(from: subject)
         terms += (plan?["words"] as? [String] ?? [])
-        let ignored = Set(ignore.flatMap { QuestionAnswerer.tokenize($0.lowercased()) } + ["folder"])
+        var ignored: Set<String> = ["folder"]
+        for word in ignore { ignored.formUnion(QuestionAnswerer.tokenize(word.lowercased())) }
         terms.removeAll { ignored.contains($0.lowercased()) }
         var matches = KeywordIndex.search(terms, in: notes)
         if matches.isEmpty && !previous.isEmpty {
@@ -232,7 +233,10 @@ enum SmartSearch {
             return await events(type: type, subject: subject.isEmpty ? question : subject, terms: terms, matches: matches)
         }
 
-        let best = matches.prefix(12).flatMap { note in pieces(note, terms: terms).prefix(2).map { (note: note, text: $0) } }
+        var best: [(note: Note, text: String)] = []
+        for note in matches.prefix(12) {
+            for piece in pieces(note, terms: terms).prefix(2) { best.append((note: note, text: piece)) }
+        }
         for start in stride(from: 0, to: best.count, by: 3) {
             let batch = Array(best[start..<min(start + 3, best.count)])
             let reply = await json("""
@@ -251,10 +255,12 @@ enum SmartSearch {
     private static func events(type: String, subject: String, terms: [String], matches: [Note]) async -> FoundAnswer {
         var ordered = matches.map { (note: $0, newest: DateLogic.newestDay($0)) }
         ordered.sort { $0.newest > $1.newest }
-        let items = ordered.flatMap { entry in
-            pieces(entry.note, terms: terms).map { (note: entry.note, text: $0, newest: entry.newest) }
+        var items: [(note: Note, text: String, newest: Date)] = []
+        for entry in ordered {
+            for piece in pieces(entry.note, terms: terms) {
+                items.append((note: entry.note, text: piece, newest: entry.newest))
+            }
         }
-
         var visits: [(day: Date, note: Note, line: String)] = []
         var unread = Set<UUID>()
         var start = 0

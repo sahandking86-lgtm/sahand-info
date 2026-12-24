@@ -44,9 +44,12 @@ enum Assistant {
     static func handle(_ message: String, history: [ConversationTurn], store: NotesStore, settings: SettingsStore) async -> AssistantOutcome {
         if !ModelStore.shared.isReady { return say("Download a model first in Settings, under Offline Model.") }
 
-        let context = history.suffix(8).map {
-            "\($0.role == "user" ? "User" : "You") said: \($0.text.prefix(300))\n"
-        }.joined()
+        var context: String = ""
+        for turn in history.suffix(8) {
+            let who: String = turn.role == "user" ? "User" : "You"
+            let said: String = String(turn.text.prefix(300))
+            context += "\(who) said: \(said)\n"
+        }
         let previous = history.last(where: { $0.role == "user" })?.text ?? ""
         let plan = await route(message, context: context)
         func field(_ key: String) -> String {
@@ -128,7 +131,10 @@ enum Assistant {
                 store.add(new)
                 return .done("Added a note in \(folder).", .removeNote(new.id))
             }
-            return change(note, "Added to “\(name(note))”.") { $0.body += ($0.body.isEmpty ? "" : "\n") + text }
+            return change(note, "Added to “\(name(note))”.") {
+                let gap: String = $0.body.isEmpty ? "" : "\n"
+                $0.body = "\($0.body)\(gap)\(text)"
+            }
         case "edit":
             guard let note = find(open) else { return missing }
             guard note.body.count < 1500 else { return say("“\(name(note))” is too long for me to rewrite safely.") }
@@ -174,7 +180,8 @@ enum Assistant {
             return change(note, "Put “\(name(note))” in \(text).") { $0.categoryEnglish = text; $0.categoryKurdish = "" }
         case "theme":
             guard let theme = AppTheme(rawValue: text.lowercased()) else {
-                return say("I can use: " + AppTheme.allCases.map { $0.displayName }.joined(separator: ", ") + ".")
+                let choices: String = AppTheme.allCases.map { $0.displayName }.joined(separator: ", ")
+                return say("I can use: \(choices).")
             }
             settings.theme = theme
             return .done("Theme changed to \(theme.displayName).", nil)

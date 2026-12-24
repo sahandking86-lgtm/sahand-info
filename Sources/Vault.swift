@@ -78,7 +78,10 @@ enum Vault {
     /// A locked file: marker, salt, then the encrypted notes.
     static func backup(_ data: Data) -> Data? {
         guard let salt = store.data(forKey: saltKey), let sealed = seal(data) else { return nil }
-        return magic + salt + sealed
+        var file: Data = magic
+        file.append(salt)
+        file.append(sealed)
+        return file
     }
 
     /// Opens a locked file made with the same password. Old unlocked backups pass through.

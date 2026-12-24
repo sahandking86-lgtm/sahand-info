@@ -64,13 +64,24 @@ final class FolderStore: ObservableObject {
 
     /// Folders named in a message: "in groceries", "groceries folder" or "#tag".
     func mentioned(in message: String, notes: [Note]) -> [String] {
-        let text = message.lowercased()
-        return all(notes).filter { folder in
-            let n = folder.name.lowercased()
-            let phrases = ["\(n) folder", "folder \(n)", "in \(n)", "in my \(n)", "in the \(n)"]
-                + folder.tags.flatMap { ["#" + $0.english.lowercased(), "#" + $0.kurdish] }.filter { $0.count > 1 }
-            return phrases.contains { text.contains($0) }
-        }.map { $0.name }
+        let text: String = message.lowercased()
+        var found: [String] = []
+        for folder in all(notes) {
+            let n: String = folder.name.lowercased()
+            var phrases: [String] = []
+            phrases.append("\(n) folder")
+            phrases.append("folder \(n)")
+            phrases.append("in \(n)")
+            phrases.append("in my \(n)")
+            phrases.append("in the \(n)")
+            for tag in folder.tags {
+                let english: String = tag.english.lowercased()
+                if !english.isEmpty { phrases.append("#\(english)") }
+                if !tag.kurdish.isEmpty { phrases.append("#\(tag.kurdish)") }
+            }
+            if phrases.contains(where: { text.contains($0) }) { found.append(folder.name) }
+        }
+        return found
     }
 }
 
@@ -155,7 +166,11 @@ struct FoldersView: View {
 
     private func matches(_ name: String, _ tags: [Tag]) -> Bool {
         let q = search.lowercased()
-        return q.isEmpty || ([name] + tags.map { $0.label }).joined(separator: " ").lowercased().contains(q)
+        if q.isEmpty { return true }
+        var words: [String] = [name]
+        for tag in tags { words.append(tag.label) }
+        let joined: String = words.joined(separator: " ")
+        return joined.lowercased().contains(q)
     }
 
     var body: some View {

@@ -26,8 +26,10 @@ final class LocalAI {
         guard let service = loadIfNeeded() else { return "" }
         func safe(_ text: String) -> String { text.replacingOccurrences(of: "<|im_", with: "<| im_") }
         // Built here (ChatML) so thinking can be switched on or off.
-        let prompt = "<|im_start|>system\n\(safe(system))<|im_end|>\n<|im_start|>user\n\(safe(user))<|im_end|>\n<|im_start|>assistant\n"
-            + (think ? "<think>\n" : "<think>\n\n</think>\n\n")
+        let start: String = "<|im_start|>system\n\(safe(system))<|im_end|>\n"
+        let middle: String = "<|im_start|>user\n\(safe(user))<|im_end|>\n"
+        let thinking: String = think ? "<think>\n" : "<think>\n\n</think>\n\n"
+        let prompt: String = "\(start)\(middle)<|im_start|>assistant\n\(thinking)"
         let stream = try await service.streamCompletion(of: [LlamaChatMessage(role: .user, content: prompt)],
                                                         samplingConfig: .init(temperature: think ? 0.6 : 0.1, seed: 42))
         var result = ""
