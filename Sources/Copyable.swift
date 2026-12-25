@@ -22,6 +22,7 @@ struct SelectableText: UIViewRepresentable {
     var highlight: String?
     var highlightColor: Color
     var onMark: (NSRange) -> Void
+    var onRemind: (NSRange) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -73,7 +74,11 @@ struct SelectableText: UIViewRepresentable {
                 self?.parent.onMark(range)
                 textView?.selectedRange = NSRange(location: 0, length: 0)
             }
-            return UIMenu(children: [mark] + suggestedActions)
+            let remind = UIAction(title: "SET REMINDER", image: UIImage(systemName: "bell.badge")) { [weak self, weak textView] _ in
+                self?.parent.onRemind(range)
+                textView?.selectedRange = NSRange(location: 0, length: 0)
+            }
+            return UIMenu(children: [mark, remind] + suggestedActions)
         }
     }
 }
@@ -179,6 +184,12 @@ struct MaterialNoteText: View {
     var highlightColor: Color
     @EnvironmentObject var notesStore: NotesStore
 
+    struct Excerpt: Identifiable {
+        let id = UUID()
+        let text: String
+    }
+    @State var reminding: Excerpt? = nil
+
     private struct Piece: Identifiable {
         let id: String
         let text: String
@@ -256,17 +267,21 @@ struct MaterialNoteText: View {
                         CopyBox(text: item.text, hidden: item.isHidden,
                                 toggleHidden: { toggleHidden(item) }, remove: { remove(item) })
                     } else {
-                        SelectableText(text: piece.text, highlight: highlight, highlightColor: highlightColor) {
-                            mark($0, in: piece)
-                        }
+                        SelectableText(text: piece.text, highlight: highlight, highlightColor: highlightColor,
+                                       onMark: { mark($0, in: piece) },
+                                       onRemind: { range in
+                                           let picked: String = (piece.text as NSString).substring(with: range)
+                                           reminding = Excerpt(text: picked.trimmingCharacters(in: .whitespacesAndNewlines))
+                                       })
                     }
                 }
                 if note.materials.isEmpty && !note.body.isEmpty {
-                    Label("Double-tap a word, drag the handles, then tap COPY MATERIAL.", systemImage: "hand.tap")
+                    Label("Double-tap a word, drag the handles, then tap COPY MATERIAL or SET REMINDER.", systemImage: "hand.tap")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
             }
+            .sheet(item: $reminding) { ReminderSheet(noteID: noteID, excerpt: $0.text) }
         }
     }
 }

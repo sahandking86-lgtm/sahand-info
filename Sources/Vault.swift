@@ -110,59 +110,6 @@ enum Vault {
     }
 }
 
-struct LockView: View {
-    @EnvironmentObject var settings: SettingsStore
-    @Binding var unlocked: Bool
-    @State private var password = ""
-    @State private var again = ""
-    @State private var error = ""
-    private let isNew = !Vault.isSetUp
-
-    var body: some View {
-        VStack(spacing: 16) {
-            Image(systemName: "lock.fill")
-                .font(.system(size: 56))
-                .foregroundStyle(settings.theme.gradient)
-            Text(isNew ? "Make a password" : "Sahand Info is locked")
-                .font(.title2.weight(.bold))
-                .fontDesign(.serif)
-            SecureField("Password", text: $password)
-                .textFieldStyle(.roundedBorder)
-                .onSubmit { if !isNew { submit() } }
-            if isNew {
-                SecureField("Type it again", text: $again)
-                    .textFieldStyle(.roundedBorder)
-                Text("If you forget this password, your notes are gone forever. Nobody can reset it.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-            }
-            if !error.isEmpty {
-                Text(error).font(.footnote).foregroundStyle(.red)
-            }
-            Button(isNew ? "Lock my notes" : "Unlock") { submit() }
-                .buttonStyle(.borderedProminent)
-                .tint(settings.theme.endColor)
-                .disabled(password.isEmpty)
-        }
-        .frame(maxWidth: 360)
-        .padding(32)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(LivingBackground())
-    }
-
-    private func submit() {
-        if isNew {
-            guard password.count >= 6 else { error = "Use at least 6 characters."; return }
-            guard password == again else { error = "The two passwords don't match."; return }
-            unlocked = Vault.create(password)
-        } else {
-            unlocked = Vault.unlock(password)
-        }
-        if !unlocked { error = "Wrong password." }
-    }
-}
-
 /// Shows the lock first. Notes are only loaded after the password.
 struct RootView: View {
     @EnvironmentObject var settings: SettingsStore
@@ -192,9 +139,31 @@ struct RootView: View {
 
 struct UnlockedView: View {
     @StateObject private var notesStore = NotesStore()
+    @ObservedObject var router = NotificationRouter.shared
+    @State var target: NoteTarget? = nil
+
+    private func openTapped() {
+        guard let tap = router.tapped else { return }
+        let note = notesStore.notes.first { $0.id == tap.note }
+        let excerpt = note?.allReminders.first { $0.id == tap.reminder }?.excerpt
+        target = NoteTarget(id: tap.note, excerpt: excerpt)
+        router.tapped = nil
+    }
 
     var body: some View {
-        ContentView().environmentObject(notesStore)
+        ContentView()
+            .environmentObject(notesStore)
+            .onAppear { openTapped() }
+            .onReceive(router.$tapped) { _ in DispatchQueue.main.async { openTapped() } }
+            .sheet(item: $target) { item in
+                NavigationStack {
+                    NoteDetailView(noteID: item.id, highlightText: item.excerpt)
+                        .toolbar {
+                            ToolbarItem(placement: .cancellationAction) { Button("Close") { target = nil } }
+                        }
+                }
+                .environmentObject(notesStore)
+            }
     }
 }
 

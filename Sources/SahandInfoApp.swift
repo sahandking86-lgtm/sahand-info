@@ -1,4 +1,5 @@
 import SwiftUI
+import UserNotifications
 import UIKit
 import UniformTypeIdentifiers
 
@@ -234,6 +235,7 @@ struct Note: Identifiable, Codable, Equatable {
     var folderName: String = ""
     var tags: [Tag] = []
     var materials: [CopyItem] = []
+    var reminders: [NoteReminder] = []
 
     init(title: String, body: String) {
         self.title = title
@@ -260,6 +262,7 @@ struct Note: Identifiable, Codable, Equatable {
         folderName = try container.decodeIfPresent(String.self, forKey: .folderName) ?? ""
         tags = try container.decodeIfPresent([Tag].self, forKey: .tags) ?? []
         materials = try container.decodeIfPresent([CopyItem].self, forKey: .materials) ?? []
+        reminders = try container.decodeIfPresent([NoteReminder].self, forKey: .reminders) ?? []
     }
 }
 
@@ -344,6 +347,7 @@ final class NotesStore: ObservableObject {
     private func save() {
         if let data = try? JSONEncoder().encode(notes) {
             Vault.write(data, storageKey)
+            ReminderCenter.sync(notes)
         }
     }
 
@@ -389,6 +393,7 @@ final class NotesStore: ObservableObject {
                     if newer.folderName.isEmpty { newer.folderName = merged[index].folderName }
                     if newer.tags.isEmpty { newer.tags = merged[index].tags }
                     if newer.materials.isEmpty { newer.materials = merged[index].materials }
+                    if newer.reminders.isEmpty { newer.reminders = merged[index].reminders }
                     merged[index] = newer
                     updated += 1
                 } else {
@@ -1688,6 +1693,7 @@ struct AskView: View {
                 restored.folderName = now.folderName
                 restored.tags = now.tags
                 restored.materials = now.materials
+                restored.reminders = now.reminders
             }
             notesStore.update(restored)
         case .removeNote(let id):
@@ -2641,7 +2647,7 @@ struct ContentView: View {
                 .tabItem { Label("Folders", systemImage: "folder") }
             AskView()
                 .tabItem { Label("Ask", systemImage: "sparkles") }
-            DateView()
+            RemindersView()
                 .tabItem { Label("Date", systemImage: "calendar") }
         }
         .tint(settings.theme.endColor)
@@ -2650,6 +2656,11 @@ struct ContentView: View {
 
 @main
 struct SahandInfoApp: App {
+    init() {
+        // Must be set early, so a tapped notification is not missed.
+        UNUserNotificationCenter.current().delegate = NotificationRouter.shared
+    }
+
     @StateObject private var settings = SettingsStore()
 
     var body: some Scene {

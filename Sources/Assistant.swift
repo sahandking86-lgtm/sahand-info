@@ -39,6 +39,24 @@ enum Assistant {
         return object
     }
 
+    /// Reads "in 10 minutes" or "tomorrow at 5pm" from the message.
+    private static func readTime(_ message: String) -> (date: Date, words: String)? {
+        let ns = message as NSString
+        let whole = NSRange(location: 0, length: ns.length)
+        if let regex = try? NSRegularExpression(pattern: #"in (\d+) (minute|min|hour|day|week)s?"#, options: .caseInsensitive),
+           let m = regex.firstMatch(in: message, range: whole), let n = Double(ns.substring(with: m.range(at: 1))) {
+            let unit: String = ns.substring(with: m.range(at: 2)).lowercased()
+            let sizes: [String: Double] = ["minute": 60, "min": 60, "hour": 3600, "day": 86400, "week": 604800]
+            let seconds: Double = n * (sizes[unit] ?? 60)
+            return (date: Date().addingTimeInterval(seconds), words: ns.substring(with: m.range))
+        }
+        let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.date.rawValue)
+        if let m = detector?.firstMatch(in: message, range: whole), let date = m.date {
+            return (date: date, words: ns.substring(with: m.range))
+        }
+        return nil
+    }
+
     private static func say(_ text: String) -> AssistantOutcome { .answer(FoundAnswer(text: text)) }
 
     static func handle(_ message: String, history: [ConversationTurn], store: NotesStore, settings: SettingsStore) async -> AssistantOutcome {
@@ -69,6 +87,8 @@ enum Assistant {
             let picked = UserDefaults.standard.string(forKey: "sahand_info_ask_folder") ?? ""
             if FolderStore.shared.all(store.notes).contains(where: { $0.name == picked }) { scope = [picked] }
         }
+        // "Remind" is recognised by the code, not left to the model.
+        if low.contains("remind") && action != "done" { action = "remind" }
         let target = field("target")
         let text = field("text")
         let open = store.notes.filter { !$0.isPrivate } // notes the AI may read or change
@@ -159,22 +179,39 @@ enum Assistant {
             guard let note = find(store.notes) else { return missing }
             store.setPrivate([note.id], true)
             return .done("“\(name(note))” is now Private.", nil)
-        case "remind", "done":
-            var when = field("when")
-            if when.count == 16 { when += ":00" } // the model sometimes leaves out seconds
-            let date = AIProtocol.reminderDateFormatter.date(from: when)
-            if action == "remind" && date == nil { return say("When should I remind you?") }
-            if let note = find(open), !target.isEmpty {
-                return change(note, action == "done" ? "Marked “\(name(note))” as done." : "Reminder set on “\(name(note))”.") {
-                    if action == "done" { $0.isReminderCompleted = true }
-                    else { $0.reminderDate = date; $0.isReminderCompleted = false }
-                }
+        case "remind":
+            var spoken = readTime(message)
+            if spoken == nil {
+                var when: String = field("when")
+                if when.count == 16 { when += ":00" }
+                if let date = AIProtocol.reminderDateFormatter.date(from: when) { spoken = (date: date, words: "") }
             }
-            if action == "done" || text.isEmpty { return missing }
-            var note = Note(title: text, body: "")
-            note.reminderDate = date
+            guard var date = spoken?.date else { return say("When? For example: remind me to call mom tomorrow at 5pm.") }
+            if date < Date() { date = date.addingTimeInterval(86400) }
+            guard date > Date() else { return say("That time is in the past.") }
+            var title: String = message
+            if let words = spoken?.words, !words.isEmpty { title = title.replacingOccurrences(of: words, with: "") }
+            title = title.replacingOccurrences(of: #"(?i)^\s*(please\s+)?(can you\s+)?remind me\s*(to|about|of)?\s*"#, with: "", options: .regularExpression)
+            title = title.trimmingCharacters(in: .whitespacesAndNewlines)
+            if title.isEmpty || title == "it" { title = text.isEmpty ? "Reminder" : text }
+            let item = NoteReminder(title: title, date: date, alarm: low.contains("alarm"))
+            ReminderCenter.askPermission()
+            let shown: String = date.formatted(date: .abbreviated, time: .shortened)
+            if var note = find(open) { // never a Private note
+                note.reminders.append(item)
+                store.update(note)
+                return .done("Reminder set for \(shown) on “\(name(note))”.", nil)
+            }
+            var note = Note(title: title, body: "")
+            note.reminders = [item]
             store.add(note)
-            return .done("Reminder added. You'll see it in the Date tab.", .removeNote(note.id))
+            return .done("Reminder set for \(shown).", .removeNote(note.id))
+        case "done":
+            guard let note = find(open) else { return missing }
+            return change(note, "Marked the reminders on “\(name(note))” as done.") {
+                $0.isReminderCompleted = true
+                for i in $0.reminders.indices { $0.reminders[i].done = true }
+            }
         case "category":
             guard let note = find(open), !text.isEmpty else { return missing }
             return change(note, "Put “\(name(note))” in \(text).") { $0.categoryEnglish = text; $0.categoryKurdish = "" }
