@@ -23,6 +23,39 @@ extension Note {
 
 enum ReminderCenter {
     private static var last: Task<Void, Never>? = nil
+    private static var lastError: String = ""
+
+    /// Sends a notification in 10 seconds and reports what iOS says.
+    static func test() async -> String {
+        let center = UNUserNotificationCenter.current()
+        var lines: [String] = []
+        do {
+            let ok = try await center.requestAuthorization(options: [.alert, .sound, .badge])
+            lines.append(ok ? "Permission: allowed" : "Permission: NOT allowed")
+        } catch {
+            lines.append("Permission error: \(error.localizedDescription)")
+        }
+        let status = await center.notificationSettings()
+        lines.append(status.alertSetting == .enabled ? "Banners: on" : "Banners: OFF")
+        lines.append(status.soundSetting == .enabled ? "Sound: on" : "Sound: OFF")
+
+        let content = UNMutableNotificationContent()
+        content.title = "Sahand Info test"
+        content.body = "Notifications work."
+        content.sound = .default
+        let trigger = UNTimeIntervalNotificationTrigger(timeInterval: 10, repeats: false)
+        do {
+            try await center.add(UNNotificationRequest(identifier: "test-sahand", content: content, trigger: trigger))
+            lines.append("Test sent. Wait 10 seconds.")
+        } catch {
+            lines.append("Could not schedule: \(error.localizedDescription)")
+        }
+        let pending = await center.pendingNotificationRequests()
+        let mine: Int = pending.filter { $0.identifier.hasPrefix("sahand-") }.count
+        lines.append("Waiting: \(pending.count), from your reminders: \(mine)")
+        if !lastError.isEmpty { lines.append("Last reminder error: \(lastError)") }
+        return lines.joined(separator: "\n")
+    }
 
     static func askPermission() {
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
@@ -56,10 +89,15 @@ enum ReminderCenter {
                     content.sound = .default
                     content.userInfo = ["note": entry.note.uuidString, "reminder": entry.item.id.uuidString]
                     let when: Date = entry.item.date.addingTimeInterval(Double(ring) * 30)
-                    let parts = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute, .second], from: when)
-                    let trigger = UNCalendarNotificationTrigger(dateMatching: parts, repeats: false)
+                    let wait: TimeInterval = max(1, when.timeIntervalSinceNow)
+                    let trigger = UNTimeIntervalNotificationTrigger(timeInterval: wait, repeats: false)
                     let name: String = "sahand-\(entry.item.id.uuidString)-\(ring)"
-                    try? await center.add(UNNotificationRequest(identifier: name, content: content, trigger: trigger))
+                    do {
+                        try await center.add(UNNotificationRequest(identifier: name, content: content, trigger: trigger))
+                        lastError = ""
+                    } catch {
+                        lastError = error.localizedDescription
+                    }
                     used += 1
                 }
             }
@@ -158,6 +196,7 @@ struct RemindersView: View {
     @State var adding = false
     @State var opened: NoteTarget? = nil
     @State var blocked = false
+    @State var report = ""
 
     private struct Row: Identifiable {
         let id: UUID
@@ -186,6 +225,15 @@ struct RemindersView: View {
                 section("Overdue", all.filter { !$0.item.done && $0.item.date <= Date() })
                 section("Coming up", all.filter { !$0.item.done && $0.item.date > Date() })
                 section("Done", all.filter { $0.item.done })
+                Section("Check notifications") {
+                    Button("Test notification", systemImage: "bell.and.waves.left.and.right") {
+                        report = "Checking…"
+                        Task { report = await ReminderCenter.test() }
+                    }
+                    if !report.isEmpty {
+                        Text(report).font(.footnote.monospaced()).textSelection(.enabled)
+                    }
+                }
             }
             .scrollContentBackground(.hidden)
             .background(LivingBackground())
@@ -196,6 +244,7 @@ struct RemindersView: View {
             }
             .sheet(isPresented: $adding) { ReminderSheet() }
             .task {
+                ReminderCenter.askPermission()
                 let status = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
                 blocked = status == .denied
             }
